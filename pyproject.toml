@@ -1,0 +1,13 @@
+[project]
+name = "gmail-docs-mcp"
+version = "0.1.0"
+description = "Minimal MCP server exposing send_email (Gmail) and append_to_doc (Google Docs)"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "mcp[cli]>=2.3,<3",
+    "google-api-python-client>=2.100.0",
+    "google-auth-oauthlib>=1.2.0",
+    "google-auth-httplib2>=0.2.0",
+    "tzdata>=2026.6",
+]

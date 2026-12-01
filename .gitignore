@@ -1,0 +1,13 @@
+# Secrets: never commit
+credentials.json
+token.json
+client_secret*.json
+
+# Python / uv
+.venv/
+__pycache__/
+*.pyc
+.env*
+
+# Vercel CLI link metadata
+.vercel/

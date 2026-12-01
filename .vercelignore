@@ -1,0 +1,10 @@
+# Secrets: never upload. On Vercel the token comes from the GOOGLE_TOKEN_JSON env var.
+credentials.json
+token.json
+client_secret*.json
+.env*
+
+# Local environment / caches
+.venv/
+__pycache__/
+*.pyc
