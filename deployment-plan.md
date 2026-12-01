@@ -290,7 +290,7 @@ Connect with **Transport = Streamable HTTP**, **URL = `http://localhost:8000/mcp
 | Check | Expected |
 |---|---|
 | No / wrong `Authorization` header | HTTP 401, `{"error":"unauthorized"}` |
-| `tools/list` | Exactly `send_email` and `append_to_doc` |
+| `tools/list` | `send_email`, `create_draft`, `append_to_doc`, `create_doc`, `replace_doc_content` |
 | `append_to_doc` on a test doc with `add_timestamp=true` | Text appended, timestamp in `DOC_TIMEZONE` |
 | `send_email` to yourself | Email arrives |
 | Corrupt `GOOGLE_TOKEN_JSON` | Friendly message about the env var, no stack trace |
@@ -414,7 +414,7 @@ Keep **auto-approve off for `send_email`** in every client, as in local mode.
 - [ ] Requests without the key get 401, and a missing key gets 500 (fails closed).
 - [ ] `ALLOWED_RECIPIENT_DOMAINS` is set in production. It limits the damage if the key leaks.
 - [ ] Logs still contain only the tool name, recipient count, doc ID and status. No bodies, no tokens, no `Authorization` header.
-- [ ] Scopes are unchanged (`gmail.send`, `documents`). Don't add read scopes for the remote deployment.
+- [ ] Scopes are limited to `gmail.send`, `gmail.compose` and `documents`. Don't add read scopes for the remote deployment.
 - [ ] The GitHub repo is private.
 - [ ] Optional: a Vercel Firewall rate-limit rule on `/mcp` (e.g. 30 requests/min per IP).
 
@@ -436,7 +436,7 @@ Keep **auto-approve off for `send_email`** in every client, as in local mode.
 
 ## 13. Acceptance criteria
 
-- [ ] `https://<project>.vercel.app/mcp` answers `initialize` and `tools/list` (exactly two tools) with a valid key, and returns 401 without one.
+- [ ] `https://<project>.vercel.app/mcp` answers `initialize` and `tools/list` (all five tools) with a valid key, and returns 401 without one.
 - [ ] *"Append 'Deployed on Vercel ✅' to <doc URL> with a timestamp"* works from at least two clients. The timestamp is in `DOC_TIMEZONE`.
 - [ ] *"Send an email to me@… with subject 'Vercel MCP test'"* asks for approval and the email arrives.
 - [ ] A recipient outside `ALLOWED_RECIPIENT_DOMAINS` is refused with the friendly message.

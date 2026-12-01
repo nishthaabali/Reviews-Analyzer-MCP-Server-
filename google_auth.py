@@ -18,7 +18,8 @@ from googleapiclient.discovery import build
 
 SCOPES = [
     "https://www.googleapis.com/auth/gmail.send",
-    "https://www.googleapis.com/auth/documents",
+    "https://www.googleapis.com/auth/gmail.compose",  # create_draft (drafts.create)
+    "https://www.googleapis.com/auth/documents",       # append / create / replace docs
 ]
 PROJECT_DIR = Path(__file__).resolve().parent
 NOT_SIGNED_IN = (

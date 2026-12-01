@@ -6,7 +6,7 @@
 
 ## 1. System overview
 
-The server exposes two tools. Each tool turns its validated input into one Google REST API call, made with the user's own OAuth credentials. The same tool code runs in two **deployment modes**:
+The server exposes five tools: `send_email`, `create_draft`, `append_to_doc`, `create_doc` and `replace_doc_content`. Each tool turns its validated input into one to three Google REST API calls, made with the user's own OAuth credentials. The same tool code runs in two **deployment modes**:
 
 - **Local (stdio):** a small Python process that an MCP client (Cursor, Antigravity, Claude Desktop, Claude Code) launches as a child process. They talk JSON-RPC over **stdio**. This is the original v1 design, shown in the first diagram.
 - **Remote (Streamable HTTP on Vercel):** the same `mcp` instance is served over stateless HTTP by `api/index.py`, behind a bearer API key, with the Google token supplied by an env var. See §1.1.
@@ -132,7 +132,8 @@ auth.py ──► google_auth.py ◄── server.py ──► mcp (FastMCP)
 ```python
 SCOPES = [
     "https://www.googleapis.com/auth/gmail.send",
-    "https://www.googleapis.com/auth/documents",
+    "https://www.googleapis.com/auth/gmail.compose",  # create_draft
+    "https://www.googleapis.com/auth/documents",       # append / create / replace docs
 ]
 
 class AuthError(Exception):
@@ -332,7 +333,42 @@ msg.set_content(body)                    # text/plain; utf-8, so unicode and emo
 raw = base64.urlsafe_b64encode(msg.as_bytes()).decode()
 ```
 
-`From` is left unset. Gmail fills it in with the authenticated account.
+`From` is left unset. Gmail fills it in with the authenticated account. This is `_build_email()`, which `send_email` and `create_draft` share. It validates the addresses, subject and body, and applies the domain allowlist only when `enforce_allowlist=True` (i.e. for sends).
+
+### 4.3 `create_draft`
+
+Same validation and message construction as `send_email`, then a single `users.drafts.create(userId="me", body={"message": {"raw": raw}})`. It returns `"Draft saved (not sent) to <to>. Draft ID: <id>. …"`.
+
+- Needs the `gmail.compose` scope. `gmail.send` only allows `messages.send`.
+- `ALLOWED_RECIPIENT_DOMAINS` is **not** applied. It guards sending, and a draft goes nowhere until the user sends it from Gmail.
+- The tool description steers the model to prefer drafts when the user wants to review first. This makes drafts a safer default than `send_email`.
+
+### 4.4 `create_doc`
+
+1. Validate the title: 1–200 characters, single line.
+2. `documents.create(body={"title": title})` returns the `documentId`. Docs API creates it at the top level of My Drive. Choosing a folder would need a Drive scope, which the server deliberately doesn't request.
+3. If `text` is given: `batchUpdate([insertText{location:{index:1}, text}])`. Index 1 is the start of the body of a new, empty document.
+4. Return `"Created '<title>': https://docs.google.com/document/d/<id>/edit"`.
+
+### 4.5 `replace_doc_content`
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Server as server.py
+    participant Docs as Docs API
+    Server->>Server: validate text non-empty, extract doc ID
+    Server->>Docs: documents.get(documentId, fields="title,body(content(endIndex))")
+    Docs-->>Server: {title, body.content[...].endIndex}
+    Server->>Docs: batchUpdate([deleteContentRange{1, end-1}, insertText{index 1, text}])
+    Docs-->>Server: 200 OK (both requests applied atomically)
+    Server-->>Server: "Replaced the content of '<title>' with N characters."
+```
+
+- The body's last structural element ends at `endIndex`. The final newline (`end-1` to `end`) can never be deleted, and index 0 is the section break, so the deletable range is `[1, end-1)`. If the doc is already empty (`end == 2`), only `insertText` is sent.
+- Both requests go in **one** `batchUpdate`. Docs applies a batch atomically, so a failure leaves the document untouched rather than half-cleared.
+- Only the body of the first tab is replaced. Headers, footers and other tabs are left alone.
+- This is the only **destructive** tool. Its description tells the model to name the target document, show the new content, and get confirmation before calling. Clients should keep auto-approve off for it.
 
 ---
 
@@ -411,8 +447,9 @@ uv run --directory <ABS_PATH_TO_PROJECT> server.py
 |---|---|
 | Secrets committed / uploaded | `.gitignore` and `.vercelignore` cover `credentials.json` and `token.json`. Env vars let both live outside the repo entirely. On Vercel the token is a Sensitive env var, never a file. |
 | Secrets logged | Never log credential objects, token contents, or full email bodies. Log only the tool name, recipient count, doc ID and status. |
-| Over-broad access | Exactly two scopes: `gmail.send` (cannot read mail) and `documents`. The server never asks for Drive or Gmail read scopes. |
-| Unintended send | Three layers: (1) the tool description tells the model to confirm first, (2) the client's per-call approval with auto-approve off, (3) the optional domain allowlist enforced in code. |
+| Over-broad access | Exactly three scopes: `gmail.send`, `gmail.compose` (drafts and send; neither can read the inbox) and `documents`. The server never asks for Drive or Gmail read scopes. |
+| Unintended send | Three layers: (1) the tool description tells the model to confirm first, (2) the client's per-call approval with auto-approve off, (3) the optional domain allowlist enforced in code. `create_draft` offers a no-send alternative. |
+| Unintended overwrite | `replace_doc_content` requires confirmation in its description, keeps auto-approve off in clients, and applies delete + insert in one atomic `batchUpdate`. Google Docs version history (*File → Version history*) can restore the previous content. |
 | Header injection | CR/LF rejected in `to`, `cc`, `subject`. `EmailMessage` also guards headers. |
 | Network exposure (local) | stdio only. No listening socket. (`auth.py`'s `run_local_server(port=0)` briefly binds to localhost only during sign-in.) |
 | Public endpoint (remote) | Every HTTP request needs `Authorization: Bearer <MCP_API_KEY>`, compared with `hmac.compare_digest` (constant time). If the key isn't configured, the server fails closed with 500. HTTPS is terminated by Vercel. |

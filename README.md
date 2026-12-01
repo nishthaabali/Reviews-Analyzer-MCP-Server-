@@ -1,11 +1,14 @@
 # gmail-docs-mcp
 
-A small [MCP](https://modelcontextprotocol.io) server that gives any MCP client (Cursor, Antigravity, Claude Desktop, Claude Code) two tools:
+A small [MCP](https://modelcontextprotocol.io) server that gives any MCP client (Cursor, Antigravity, Claude Desktop, Claude Code) five tools:
 
 | Tool | What it does |
 |---|---|
 | `send_email(to, subject, body, cc?)` | Sends a plain-text email from **your** Gmail account |
+| `create_draft(to, subject, body, cc?)` | Saves a plain-text email to Gmail **Drafts without sending it**, so you can review and send it yourself |
 | `append_to_doc(document, text, add_timestamp?)` | Appends text on a new line at the end of an existing Google Doc (doc ID or full URL) |
+| `create_doc(title, text?)` | Creates a new Google Doc at the top level of your My Drive, optionally with initial text, and returns its URL |
+| `replace_doc_content(document, text)` | **Overwrites** the whole body of an existing Google Doc with new text. Headers and footers are kept. |
 
 It signs in once as you with OAuth, and the token is refreshed automatically. It runs in two modes:
 
@@ -17,7 +20,7 @@ It signs in once as you with OAuth, and the token is refreshed automatically. It
 See [problemStatement.md](problemStatement.md) for the requirements, [architecture.md](architecture.md) for the design and [deployment-plan.md](deployment-plan.md) for the full Vercel plan.
 
 ```
-server.py         MCP server + the two tools (runs stdio when executed directly)
+server.py         MCP server + the five tools (runs stdio when executed directly)
 google_auth.py    scopes, token sources (file or env var), load / refresh / save credentials
 auth.py           one-time browser sign-in from the terminal
 api/index.py      Vercel entrypoint: Streamable HTTP at /mcp + bearer-key check
@@ -42,7 +45,15 @@ requirements.txt  generated from uv.lock for the Vercel build
 3. **OAuth consent screen**: set User type to *External* and leave the app in *Testing*. Add your own Gmail address under **Test users**. If you'll deploy to Vercel, **publish the app** (*In production*) instead, so the refresh token doesn't expire every 7 days. You'll see an "unverified app" warning at sign-in; click through it.
 4. **Credentials → Create credentials → OAuth client ID → Desktop app.** Download the JSON and save it as `credentials.json` in this folder.
 
-The server asks for exactly two scopes: `gmail.send` (it can send mail but not read it) and `documents`.
+The server asks for exactly three scopes, and none of them can read your mail:
+
+| Scope | Used by |
+|---|---|
+| `gmail.send` | `send_email` |
+| `gmail.compose` | `create_draft`. This scope can create and manage drafts and send mail, but can't read your inbox. |
+| `documents` | `append_to_doc`, `create_doc`, `replace_doc_content` |
+
+> **Upgrading from the two-tool version?** The old `token.json` lacks `gmail.compose`, so the server reports "Not signed in". Run `uv run auth.py` again and approve all permissions. It notices the missing scope and starts a new sign-in automatically. On Vercel, also paste the new `token.json` into `GOOGLE_TOKEN_JSON` and redeploy.
 
 ## 3. Sign in (one time)
 
@@ -50,7 +61,7 @@ The server asks for exactly two scopes: `gmail.send` (it can send mail but not r
 uv run auth.py
 ```
 
-A browser opens. Approve **both** permissions, and the script writes `token.json`. Later runs refresh the token silently.
+A browser opens. Approve **all** permissions (Gmail send, Gmail compose, Docs), and the script writes `token.json`. Later runs refresh the token silently.
 
 > In *Testing* mode, Google expires refresh tokens after about 7 days. If the tools start saying "Not signed in", run `uv run auth.py` again. If that doesn't fix it, delete `token.json` first.
 
@@ -60,7 +71,7 @@ A browser opens. Approve **both** permissions, and the script writes `token.json
 uv run mcp dev server.py
 ```
 
-Call `append_to_doc` against a test doc, then call `send_email` with your own address.
+Call `append_to_doc` against a test doc, then call `send_email` with your own address. Then try `create_doc`, `create_draft` (check Gmail → Drafts), and `replace_doc_content` on a **throwaway** doc.
 
 ## 5. Add it to a client (local mode)
 
@@ -88,7 +99,7 @@ Every client uses the same block. For the hosted version, see [7.4](#74-connect-
 | **Claude Desktop** | *Settings → Developer → Edit Config* (`claude_desktop_config.json`), then restart the app |
 | **Claude Code** | `claude mcp add gmail-docs -- uv run --directory /ABSOLUTE/PATH/TO/gmail-docs-mcp server.py`, or a project `.mcp.json` containing the block above |
 
-Keep **auto-approve off** for `send_email`, so you approve every send.
+Keep **auto-approve off** for `send_email` and `replace_doc_content`, so you approve every send and every overwrite.
 
 ### Optional environment variables
 
@@ -96,7 +107,7 @@ Keep **auto-approve off** for `send_email`, so you approve every send.
 |---|---|---|
 | `GOOGLE_CREDENTIALS_PATH` | `<this folder>/credentials.json` | OAuth client file (only used by `auth.py`) |
 | `GOOGLE_TOKEN_PATH` | `<this folder>/token.json` | Where the token is stored |
-| `ALLOWED_RECIPIENT_DOMAINS` | unset (no restriction) | Comma-separated, e.g. `example.com,mycompany.com`. The server refuses to send to `to` or `cc` addresses outside these domains. |
+| `ALLOWED_RECIPIENT_DOMAINS` | unset (no restriction) | Comma-separated, e.g. `example.com,mycompany.com`. `send_email` refuses `to` or `cc` addresses outside these domains. `create_draft` isn't restricted, because nothing is sent. |
 | `DOC_TIMEZONE` | unset (machine's local time) | IANA time zone for `add_timestamp`, e.g. `Asia/Kolkata` |
 | `LOG_LEVEL` | `INFO` | Log verbosity. Logs go to stderr and show up in the client's MCP log panel. |
 
@@ -104,6 +115,9 @@ Keep **auto-approve off** for `send_email`, so you approve every send.
 
 - *"Send an email to me@myaddress.com with subject 'MCP test' saying hello."*
 - *"Append 'Tested MCP server ✅' to https://docs.google.com/document/d/XXXX/edit with a timestamp."*
+- *"Draft an email to priya@example.com summarising this chat. Don't send it."*
+- *"Create a new Google Doc called 'Weekly Log' with today's notes."*
+- *"Replace everything in https://docs.google.com/document/d/XXXX/edit with this cleaned-up version."*
 
 ## 7. Deploy to Vercel (remote mode)
 
@@ -203,7 +217,8 @@ claude.ai web custom connectors can't send a static API key, so they aren't supp
 |---|---|
 | Server shows red / fails to start in a GUI client | The app can't find `uv`. Put the full path in `"command"` (find it with `where uv` on Windows or `which uv` on macOS/Linux). |
 | "Not signed in to Google (or the sign-in expired)" | Run `uv run auth.py` in this folder |
-| "The saved token lacks the required scope" | Delete `token.json` and run `uv run auth.py`, approving both permissions |
+| "The saved token lacks the required scope", or "Not signed in" right after upgrading | Run `uv run auth.py` (delete `token.json` first if that doesn't help), approving all permissions. Remote: update `GOOGLE_TOKEN_JSON` and redeploy. |
+| `create_doc` works but you can't find the doc | It's at the top level of **My Drive**. The tool returns its URL. |
 | "credentials.json not found at …" | Download the Desktop OAuth client JSON (step 2.4) |
 | "Document not found" / "You don't have edit access" | Check the doc URL, and make sure the signed-in account can **edit** the doc |
 | `access_blocked` / "app not verified" during sign-in | Add your address as a **Test user** on the OAuth consent screen |
