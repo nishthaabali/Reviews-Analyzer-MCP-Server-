@@ -65,6 +65,12 @@ class RemoteMCPApp:
             resp = JSONResponse({"error": "unauthorized"}, 401)
             return await resp(scope, receive, send)
 
+        if scope.get("path") != MCP_PATH:
+            # vercel.json rewrites every path to /api/index, and the Python runtime hands
+            # the app that rewritten path, so a request for /mcp arrives as /api/index and
+            # 404s. This server has exactly one endpoint, so route everything to it.
+            scope = dict(scope, path=MCP_PATH, raw_path=MCP_PATH.encode(), root_path="")
+
         inner = await self._ensure_started()
         await inner(scope, receive, send)
 

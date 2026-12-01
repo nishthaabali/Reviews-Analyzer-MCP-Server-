@@ -240,7 +240,7 @@ Notes:
 }
 ```
 
-- The rewrite sends `/mcp` (and every other path) to the one function, which still sees the original path, so Starlette routes `/mcp` correctly. Other paths return 404 after the auth check.
+- The rewrite sends `/mcp` (and every other path) to the one function. **Correction after deployment:** the Python runtime hands the app the *rewritten* path (`/api/index`), not the original one, so `/mcp` returned 404. `api/index.py` now maps every path to `/mcp` after the auth check.
 - Tool calls take 1–3 s, so 60 s is plenty.
 - Optional: add `"regions": ["bom1"]` (or the region closest to you) to reduce latency. The default is `iad1`.
 

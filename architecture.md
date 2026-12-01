@@ -404,7 +404,7 @@ Validation happens **before** auth or network calls, so bad input fails fast and
 |---|---|
 | `MCP_API_KEY` not set on the server | `500 {"error": "server misconfigured: MCP_API_KEY unset"}` (also logged at ERROR) |
 | Missing or wrong `Authorization` header | `401 {"error": "unauthorized"}` |
-| Path other than `/mcp` (after auth) | `404` |
+| Any path other than `/mcp` (after auth) | Served as `/mcp`. The Vercel rewrite delivers requests to the app as `/api/index`, so `RemoteMCPApp` maps every path to the single MCP endpoint. |
 
 ---
 
@@ -501,7 +501,7 @@ M3 - MCP Server/
 | Edge cases | Inspector | Empty body, emoji/unicode in subject, body and doc text, 10k+ character text, view-only doc (403), nonexistent doc (404) |
 | End to end | Acceptance prompts from problemStatement §13 in two or more clients | Real approval UX, config portability |
 | stdout hygiene | Run `uv run server.py < /dev/null` and confirm nothing non-JSON appears on stdout | §7.1 |
-| HTTP entrypoint (in-process) | Drive `api.index.app` with `httpx.ASGITransport`, sending **no** lifespan events, across two `asyncio.run` calls | 401 with no or wrong key, 500 with no key configured, `initialize`/`tools/list` OK, tool errors, 404 on other paths, restart on a new event loop |
+| HTTP entrypoint (in-process) | Drive `api.index.app` with `httpx.ASGITransport`, sending **no** lifespan events, across two `asyncio.run` calls | 401 with no or wrong key, 500 with no key configured, `initialize`/`tools/list` OK, tool errors, `/api/index` and other paths served as `/mcp`, restart on a new event loop |
 | HTTP entrypoint (server) | `uv run uvicorn api.index:app` with `GOOGLE_TOKEN_JSON` set, then curl or the Inspector (Streamable HTTP) | Env-token refresh reaches Google (a fake doc ID returns "Document not found", not an auth error). `token.json` is not rewritten. |
 | Deployment smoke test | curl `initialize` against `https://<project>.vercel.app/mcp` with and without the key | Vercel routing, env vars, entrypoint detection (deployment-plan.md §8) |
 
