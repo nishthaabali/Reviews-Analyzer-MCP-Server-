@@ -1,1 +1,1 @@
-# Reviews-Analyzer-MCP-Server-
+# Reviews Analyzer (MCP-Server)
